@@ -1,0 +1,36 @@
+ene1_md / STM32G431: Flashからの通常起動設定
+
+目的: nSWBOOT0=0、nBOOT0=1。PB8/BOOT0（CAN RX）の状態に依存せずFlashから起動。
+OPTR全体の固定値書き込みは行わず、BOOT関連の2ビットだけ更新する。
+
+1. ST-LINKと基板を接続して、別ターミナルで ./Debug.sh を起動。
+2. ./GDB.sh を起動（-nxでユーザーの.gdbinitを読み込まない）。
+3. GDBで次を実行:
+
+target remote localhost:3333
+monitor reset halt
+set $boot_before = *(unsigned int *)0x40022020
+p/x $boot_before
+monitor stm32l4x option_write 0 0x20 0x08000000 0x0C000000
+monitor stm32l4x option_load 0
+
+option_loadでMCUがリセットされ、接続が切れることがある。
+切れた場合は target remote localhost:3333 で再接続してから、次で確認:
+
+monitor reset halt
+set $boot_after = *(unsigned int *)0x40022020
+p/x $boot_after
+p/x ($boot_after & 0x0C000000)
+p/x (($boot_after ^ $boot_before) & 0xF3FFFFFF)
+
+最後の2つが順に 0x08000000、0x0 なら、BOOT設定と他ビットの保持を確認できた。
+続いて実行を再開:
+
+monitor reset run
+detach
+quit
+
+最後に電源を入れ直して、書き込んだアプリケーションがFlashから起動するか確認。
+RDP変更、保護解除、mass_eraseは不要。
+
+参考: https://www.openocd.org/doc/html/Flash-Commands.html

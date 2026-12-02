@@ -50,7 +50,7 @@
         "silk_text_thickness": 0.1,
         "silk_text_upright": false,
         "zones": {
-          "border_display_style": 2,
+          "border_display_style": 0,
           "border_hatch_pitch": 0.5,
           "corner_radius": 0.0,
           "corner_smoothing": 0,
@@ -60,7 +60,7 @@
           "hatch_smoothing_level": 0,
           "hatch_smoothing_value": 0.1,
           "hatch_thickness": 1.0,
-          "min_clearance": 0.5,
+          "min_clearance": 0.0,
           "min_island_area": 10.0,
           "min_thickness": 0.25,
           "pad_connection": 2,
@@ -1052,7 +1052,7 @@
         "uuid": "0ee349df-6add-4e50-89fd-464939bc0755"
       }
     ],
-    "used_designators": "#FLG5,#FLG9-12,#PWR1-11,#PWR13,#PWR16,#PWR20,#PWR25,#PWR28,#PWR32-34,#PWR36,#PWR39-41,#PWR44,#PWR46,#PWR51-55,#PWR60,#PWR62-67,#PWR71,#PWR73,#PWR76,#PWR80,#PWR84-90,C1-16,C20-21,C25-36,C39-42,C50-56,D2-12,D14,FB1,J1-3,J5,J9,JP1,L1,PWR1,Q1-6,R1-36,R50,ST\\-LINK1,SW1,U2,U4,U7,U9,Y1",
+    "used_designators": "#FLG5,#FLG9-12,#PWR1-11,#PWR13,#PWR16,#PWR20,#PWR25,#PWR28,#PWR32-34,#PWR36,#PWR39-41,#PWR44,#PWR46,#PWR51-55,#PWR60,#PWR62-67,#PWR71,#PWR73,#PWR76,#PWR80,#PWR84-90,C1-16,C20-21,C25-36,C39-42,C50-56,D2-12,D14,FB1,H5,J1-3,J5,J9,JP1,L1,PWR1,Q1-6,R1-36,R50,ST\\-LINK1,SW1,U2,U4,U7,U9,Y1",
     "variants": []
   },
   "sheets": [

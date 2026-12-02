@@ -4766,6 +4766,82 @@
 		)
 	)
 	(symbol
+		(lib_id "Mechanical:MountingHole")
+		(at 62.23 189.23 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(uuid "167f3d2e-2b18-4eb4-b095-dc1ace1a51e4")
+		(property "Reference" "H5"
+			(at 64.77 187.9599 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "MountingHole"
+			(at 64.77 190.4999 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "MountingHole:MountingHole_3.2mm_M3"
+			(at 62.23 189.23 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 62.23 189.23 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Mounting Hole without connection"
+			(at 62.23 189.23 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(instances
+			(project "ene1_md"
+				(path "/0ee349df-6add-4e50-89fd-464939bc0755"
+					(reference "H5")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
 		(lib_id "Connector:TestPoint")
 		(at 44.45 186.69 180)
 		(unit 1)
@@ -5161,7 +5237,7 @@
 	)
 	(symbol
 		(lib_id "Mechanical:MountingHole")
-		(at 55.88 170.18 0)
+		(at 62.23 170.18 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -5172,7 +5248,7 @@
 		(fields_autoplaced yes)
 		(uuid "2d0c8858-2f27-4fbc-939c-e3bb065830e0")
 		(property "Reference" "H2"
-			(at 58.42 168.9099 0)
+			(at 64.77 168.9099 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -5183,7 +5259,7 @@
 			)
 		)
 		(property "Value" "MountingHole"
-			(at 58.42 171.4499 0)
+			(at 64.77 171.4499 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -5194,7 +5270,7 @@
 			)
 		)
 		(property "Footprint" "MountingHole:MountingHole_3.2mm_M3"
-			(at 55.88 170.18 0)
+			(at 62.23 170.18 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5205,7 +5281,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 55.88 170.18 0)
+			(at 62.23 170.18 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5216,7 +5292,7 @@
 			)
 		)
 		(property "Description" "Mounting Hole without connection"
-			(at 55.88 170.18 0)
+			(at 62.23 170.18 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5237,7 +5313,7 @@
 	)
 	(symbol
 		(lib_id "Mechanical:MountingHole")
-		(at 55.88 163.83 0)
+		(at 62.23 163.83 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -5248,7 +5324,7 @@
 		(fields_autoplaced yes)
 		(uuid "3091dac2-7052-4ce4-b522-6eecdc449d55")
 		(property "Reference" "H1"
-			(at 58.42 162.5599 0)
+			(at 64.77 162.5599 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -5259,7 +5335,7 @@
 			)
 		)
 		(property "Value" "MountingHole"
-			(at 58.42 165.0999 0)
+			(at 64.77 165.0999 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -5270,7 +5346,7 @@
 			)
 		)
 		(property "Footprint" "MountingHole:MountingHole_3.2mm_M3"
-			(at 55.88 163.83 0)
+			(at 62.23 163.83 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5281,7 +5357,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 55.88 163.83 0)
+			(at 62.23 163.83 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5292,7 +5368,7 @@
 			)
 		)
 		(property "Description" "Mounting Hole without connection"
-			(at 55.88 163.83 0)
+			(at 62.23 163.83 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -6367,7 +6443,7 @@
 	)
 	(symbol
 		(lib_id "Mechanical:MountingHole")
-		(at 55.88 182.88 0)
+		(at 62.23 182.88 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -6378,7 +6454,7 @@
 		(fields_autoplaced yes)
 		(uuid "5ed4d041-711e-44ed-91e5-3c23afafec46")
 		(property "Reference" "H4"
-			(at 58.42 181.6099 0)
+			(at 64.77 181.6099 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -6389,7 +6465,7 @@
 			)
 		)
 		(property "Value" "MountingHole"
-			(at 58.42 184.1499 0)
+			(at 64.77 184.1499 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -6400,7 +6476,7 @@
 			)
 		)
 		(property "Footprint" "MountingHole:MountingHole_3.2mm_M3"
-			(at 55.88 182.88 0)
+			(at 62.23 182.88 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -6411,7 +6487,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 55.88 182.88 0)
+			(at 62.23 182.88 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -6422,7 +6498,7 @@
 			)
 		)
 		(property "Description" "Mounting Hole without connection"
-			(at 55.88 182.88 0)
+			(at 62.23 182.88 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -6680,7 +6756,7 @@
 	)
 	(symbol
 		(lib_id "Mechanical:MountingHole")
-		(at 55.88 176.53 0)
+		(at 62.23 176.53 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -6691,7 +6767,7 @@
 		(fields_autoplaced yes)
 		(uuid "652bbc20-bfa3-48de-bb29-205dcc92ee84")
 		(property "Reference" "H3"
-			(at 58.42 175.2599 0)
+			(at 64.77 175.2599 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -6702,7 +6778,7 @@
 			)
 		)
 		(property "Value" "MountingHole"
-			(at 58.42 177.7999 0)
+			(at 64.77 177.7999 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -6713,7 +6789,7 @@
 			)
 		)
 		(property "Footprint" "MountingHole:MountingHole_3.2mm_M3"
-			(at 55.88 176.53 0)
+			(at 62.23 176.53 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -6724,7 +6800,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 55.88 176.53 0)
+			(at 62.23 176.53 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -6735,7 +6811,7 @@
 			)
 		)
 		(property "Description" "Mounting Hole without connection"
-			(at 55.88 176.53 0)
+			(at 62.23 176.53 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
