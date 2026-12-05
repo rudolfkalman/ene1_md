@@ -77,7 +77,7 @@ SPI_HandleTypeDef hspi1;
 TIM_HandleTypeDef htim1;
 volatile UPhaseDiagnostics u_phase_diag;
 
-static void SystemClock_Config(void);
+void SystemClock_Config(void);
 static void GPIO_SafeInit(void);
 static void SPI1_Init(void);
 static void TIM1_UPhaseComplementaryPwm_Init(void);
@@ -247,7 +247,7 @@ void SysTick_Handler(void)
     HAL_IncTick();
 }
 
-static void SystemClock_Config(void)
+void SystemClock_Config(void)
 {
     RCC_OscInitTypeDef osc = {0};
     RCC_ClkInitTypeDef clk = {0};

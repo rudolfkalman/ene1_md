@@ -28,3 +28,6 @@ production/
 /fw/EWARM/fw/Obj/
 /fw/EWARM/fw/List/
 /fw/EWARM/settings/
+
+# Local motor bench telemetry
+/fw/logs/

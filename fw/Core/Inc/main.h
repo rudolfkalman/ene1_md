@@ -61,6 +61,19 @@ void Error_Handler(void);
 /* Private defines -----------------------------------------------------------*/
 
 /* USER CODE BEGIN Private defines */
+#define MOTOR_R 0.070f
+#define MOTOR_LD 165.0e-6f
+#define MOTOR_LQ 165.0e-6f
+#define MOTOR_POLE_PAIRS 7U
+
+#define FOC_FREQUENCY 20000.0f
+#define FOC_DT (1.0f / FOC_FREQUENCY)
+
+#define CURRENT_BANDWIDTH 200.0f
+#define CURRENT_WC (2.0f * 3.14159265359f * CURRENT_BANDWIDTH)
+
+#define FOC_VOLTAGE_MARGIN 0.8f
+
 
 /* USER CODE END Private defines */
 

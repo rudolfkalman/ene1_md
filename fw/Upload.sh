@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-ELF="build/Debug/ene1_drv_spi_check.elf"
+ELF="build/Debug/ene1_foc.elf"
 if [[ ! -f "$ELF" ]]; then
   echo "Missing $ELF; run ./Build.sh first." >&2
   exit 1

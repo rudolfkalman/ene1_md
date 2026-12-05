@@ -11,10 +11,12 @@
 #define SINE_ONLY
 #endif
 
+#ifndef HALL_SINE_REUSE
 #define CAN_ID_BATTERY 0x520U
 #define CAN_ID_PHASES  0x521U
 #define CAN_ID_SINE    0x522U
 #define CAN_ID_HALL    0x523U
+#endif
 #define SINE_AMPLITUDE_TICKS 40U /* +/-5% duty; ~8.7% bus peak line-line */
 #define SINE_ALIGN_MS 300U
 #define SINE_RAMP_MS 20000U
@@ -31,7 +33,9 @@
 #define FAULT_CHECK_MS 10U
 
 ADC_HandleTypeDef hadc1, hadc2;
+#ifndef HALL_SINE_REUSE
 FDCAN_HandleTypeDef hfdcan1;
+#endif
 typedef struct {
     volatile uint32_t ready, running, sector, electrical_mhz, fault;
     volatile uint32_t angle_u16, duty_u, duty_v, duty_w, state;
@@ -137,11 +141,22 @@ static void OutputsOff(void)
 
 static void Trip(uint32_t reason)
 {
+#ifdef HALL_SINE_REUSE
+    if (sine_diag.fault != 0U) return;
+#endif
     sine_diag.fault = reason;
     OutputsOff();
     HAL_GPIO_WritePin(DRV_EN_PORT, DRV_EN_PIN, GPIO_PIN_RESET);
     sine_diag.running = 0U;
+#ifdef HALL_SINE_REUSE
+    HallUsb_FaultSnapshot(reason);
+    /* An IRQ cannot wait for the lower-priority USB interrupt. Gates are
+     * already off; let thread mode drain the fault record. */
+    if (__get_IPSR() != 0U) return;
+    for (;;) { HallUsb_Pump(); __NOP(); }
+#else
     for (;;) { __NOP(); }
+#endif
 }
 
 static void ADC_InitOne(ADC_HandleTypeDef *adc, ADC_TypeDef *instance)
@@ -207,6 +222,7 @@ static void SampleAnalog(void)
     sine_diag.iw_ma = MilliampFromAdc(sine_diag.adc_iw, baseline_iw, 40U);
 }
 
+#ifndef HALL_SINE_REUSE
 static void CAN_Init(void)
 {
     hfdcan1.Instance = FDCAN1;
@@ -285,7 +301,7 @@ static void SendTelemetry(void)
     CAN_Send(CAN_ID_SINE, data);
 }
 
-static SINE_ONLY void SendHallTelemetry(void)
+static void SendHallTelemetry(void)
 {
     uint8_t data[8] = {0};
     data[0] = (uint8_t)hall_run_diag.raw;
@@ -298,6 +314,7 @@ static SINE_ONLY void SendHallTelemetry(void)
                         hall_run_diag.invalid_samples);
     CAN_Send(CAN_ID_HALL, data);
 }
+#endif
 
 static void PWM_InitThree(void)
 {

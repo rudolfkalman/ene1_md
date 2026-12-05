@@ -195,18 +195,39 @@ set_target_properties(ene1_sine_pwm_can.elf PROPERTIES SUFFIX "")
 # Hall-locked high-speed sine PWM bench image. Keep the proven open-loop image.
 get_target_property(hall_sine_sources ene1_sine_pwm_can.elf SOURCES)
 list(REMOVE_ITEM hall_sine_sources SinePwmCan/main.c)
+list(REMOVE_ITEM hall_sine_sources
+    Drivers/STM32G4xx_HAL_Driver/Src/stm32g4xx_hal_fdcan.c)
 list(APPEND hall_sine_sources HallSineCan/main.c)
-add_executable(ene1_hall_sine_can.elf ${hall_sine_sources})
+list(APPEND hall_sine_sources
+    HallSineCan/usb_irq.c
+    HallSineCan/sysmem.c
+    Drivers/STM32G4xx_HAL_Driver/Src/stm32g4xx_hal_pcd.c
+    Drivers/STM32G4xx_HAL_Driver/Src/stm32g4xx_hal_pcd_ex.c
+    Drivers/STM32G4xx_HAL_Driver/Src/stm32g4xx_ll_usb.c
+    Middlewares/ST/STM32_USB_Device_Library/Core/Src/usbd_core.c
+    Middlewares/ST/STM32_USB_Device_Library/Core/Src/usbd_ctlreq.c
+    Middlewares/ST/STM32_USB_Device_Library/Core/Src/usbd_ioreq.c
+    Middlewares/ST/STM32_USB_Device_Library/Class/CDC/Src/usbd_cdc.c
+    USB_Device/App/usb_device.c
+    USB_Device/App/usbd_cdc_if.c
+    USB_Device/App/usbd_desc.c
+    USB_Device/Target/usbd_conf.c)
+add_executable(ene1_hall_sine_usb.elf ${hall_sine_sources})
 foreach(prop INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_LIBRARIES)
     get_target_property(hall_sine_property ene1_sine_pwm_can.elf ${prop})
-    set_property(TARGET ene1_hall_sine_can.elf PROPERTY ${prop} "${hall_sine_property}")
+    set_property(TARGET ene1_hall_sine_usb.elf PROPERTY ${prop} "${hall_sine_property}")
 endforeach()
 get_target_property(hall_sine_link_options ene1_sine_pwm_can.elf LINK_OPTIONS)
-string(REPLACE "ene1_sine_pwm_can.map" "ene1_hall_sine_can.map"
+string(REPLACE "ene1_sine_pwm_can.map" "ene1_hall_sine_usb.map"
     hall_sine_link_options "${hall_sine_link_options}")
-target_link_options(ene1_hall_sine_can.elf PRIVATE ${hall_sine_link_options})
-target_compile_options(ene1_hall_sine_can.elf PRIVATE -O2)
-set_target_properties(ene1_hall_sine_can.elf PROPERTIES SUFFIX "")
+target_link_options(ene1_hall_sine_usb.elf PRIVATE ${hall_sine_link_options})
+target_compile_options(ene1_hall_sine_usb.elf PRIVATE -O2)
+target_include_directories(ene1_hall_sine_usb.elf PRIVATE
+    USB_Device/App
+    USB_Device/Target
+    Middlewares/ST/STM32_USB_Device_Library/Core/Inc
+    Middlewares/ST/STM32_USB_Device_Library/Class/CDC/Inc)
+set_target_properties(ene1_hall_sine_usb.elf PROPERTIES SUFFIX "")
 
 # Hall wiring/sequence diagnostic. No SPI, CAN, timer or gate outputs start.
 get_target_property(hall_sources ene1_u_phase_pwm_check.elf SOURCES)
@@ -222,3 +243,72 @@ string(REPLACE "ene1_u_phase_pwm_check.map" "ene1_hall_check.map"
     hall_link_options "${hall_link_options}")
 target_link_options(ene1_hall_check.elf PRIVATE ${hall_link_options})
 set_target_properties(ene1_hall_check.elf PROPERTIES SUFFIX "")
+
+# FOC application with CubeMX-preserved USER CODE hooks in Core/Src/main.c.
+get_target_property(foc_sources ene1_u_phase_pwm_check.elf SOURCES)
+list(REMOVE_ITEM foc_sources UPhasePwmCheck/main.c)
+list(APPEND foc_sources
+    Core/Src/main.c
+    Core/Src/foc_fw.c
+    Core/Src/foc_cal.c
+    Bsp/PID/Src/pid.c
+    HallSineCan/sysmem.c
+    Core/Src/foc_hw.c
+    Core/Src/stm32g4xx_it.c
+    Drivers/STM32G4xx_HAL_Driver/Src/stm32g4xx_hal_adc.c
+    Drivers/STM32G4xx_HAL_Driver/Src/stm32g4xx_hal_adc_ex.c
+    Drivers/STM32G4xx_HAL_Driver/Src/stm32g4xx_hal_fdcan.c
+    Drivers/STM32G4xx_HAL_Driver/Src/stm32g4xx_hal_pcd.c
+    Drivers/STM32G4xx_HAL_Driver/Src/stm32g4xx_hal_pcd_ex.c
+    Drivers/STM32G4xx_HAL_Driver/Src/stm32g4xx_ll_usb.c
+    Middlewares/ST/STM32_USB_Device_Library/Core/Src/usbd_core.c
+    Middlewares/ST/STM32_USB_Device_Library/Core/Src/usbd_ctlreq.c
+    Middlewares/ST/STM32_USB_Device_Library/Core/Src/usbd_ioreq.c
+    Middlewares/ST/STM32_USB_Device_Library/Class/CDC/Src/usbd_cdc.c
+    USB_Device/App/usb_device.c
+    USB_Device/App/usbd_cdc_if.c
+    USB_Device/App/usbd_desc.c
+    USB_Device/Target/usbd_conf.c)
+add_executable(ene1_foc.elf ${foc_sources})
+target_link_libraries(ene1_foc.elf PRIVATE m)
+foreach(prop INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_LIBRARIES)
+    get_target_property(foc_property ene1_u_phase_pwm_check.elf ${prop})
+    set_property(TARGET ene1_foc.elf PROPERTY ${prop} "${foc_property}")
+endforeach()
+get_target_property(foc_link_options ene1_u_phase_pwm_check.elf LINK_OPTIONS)
+string(REPLACE "ene1_u_phase_pwm_check.map" "ene1_foc.map"
+    foc_link_options "${foc_link_options}")
+target_link_options(ene1_foc.elf PRIVATE ${foc_link_options})
+target_include_directories(ene1_foc.elf PRIVATE
+    Bsp/PID/Inc
+    USB_Device/App
+    USB_Device/Target
+    Middlewares/ST/STM32_USB_Device_Library/Core/Inc
+    Middlewares/ST/STM32_USB_Device_Library/Class/CDC/Inc)
+# Keep the explicit bring-up entry points available in this diagnostic ELF
+# even before the FOC application calls them from its control loop.
+target_link_options(ene1_foc.elf PRIVATE
+    -Wl,--undefined=FocHw_PrepareGateDriver
+    -Wl,--undefined=FocHw_SetPwmTicks
+    -Wl,--undefined=FocHw_Arm)
+set_target_properties(ene1_foc.elf PROPERTIES SUFFIX "")
+
+# Standalone Hall angle calibration image. Keep Core/Src/main.c available for
+# the user's in-progress FOC controller.
+get_target_property(hall_cal_sources ene1_foc.elf SOURCES)
+list(REMOVE_ITEM hall_cal_sources Core/Src/main.c)
+list(APPEND hall_cal_sources HallCal/main.c)
+add_executable(ene1_hall_cal.elf ${hall_cal_sources})
+foreach(prop INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_LIBRARIES)
+    get_target_property(hall_cal_property ene1_foc.elf ${prop})
+    set_property(TARGET ene1_hall_cal.elf PROPERTY ${prop} "${hall_cal_property}")
+endforeach()
+target_compile_definitions(ene1_hall_cal.elf PRIVATE ENE1_HALL_CAL)
+# The 20 kHz floating-point current loop must not run with the inherited
+# Debug -O0 setting. Keep debug symbols, but optimize this bench image.
+target_compile_options(ene1_hall_cal.elf PRIVATE -O2)
+get_target_property(hall_cal_link_options ene1_foc.elf LINK_OPTIONS)
+string(REPLACE "ene1_foc.map" "ene1_hall_cal.map"
+    hall_cal_link_options "${hall_cal_link_options}")
+target_link_options(ene1_hall_cal.elf PRIVATE ${hall_cal_link_options})
+set_target_properties(ene1_hall_cal.elf PROPERTIES SUFFIX "")

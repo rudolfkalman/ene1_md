@@ -1,0 +1,82 @@
+{
+  "offset_deg": 211.2174141358235,
+  "offset_u16": 38451,
+  "max_boundary_deviation_deg": 7.735268876794578,
+  "hall_order_for_positive_command_angle": [
+    1,
+    5,
+    4,
+    6,
+    2,
+    3
+  ],
+  "boundaries": [
+    {
+      "hall_state_after_forward_edge": 1,
+      "expected_boundary_deg": 0,
+      "forward_edges": 70,
+      "reverse_edges": 70,
+      "forward_mean_deg": 229.73245974488748,
+      "reverse_mean_deg": 194.8472647522252,
+      "direction_difference_deg": 34.88519499266229,
+      "boundary_deg": 212.28986224855632,
+      "offset_deg": 212.28986224855632
+    },
+    {
+      "hall_state_after_forward_edge": 5,
+      "expected_boundary_deg": 60,
+      "forward_edges": 70,
+      "reverse_edges": 70,
+      "forward_mean_deg": 292.2150426639722,
+      "reverse_mean_deg": 248.1327412524417,
+      "direction_difference_deg": 44.08230141153052,
+      "boundary_deg": 270.1738919582069,
+      "offset_deg": 210.17389195820692
+    },
+    {
+      "hall_state_after_forward_edge": 4,
+      "expected_boundary_deg": 120,
+      "forward_edges": 70,
+      "reverse_edges": 70,
+      "forward_mean_deg": 349.6244870778099,
+      "reverse_mean_deg": 316.7771935195612,
+      "direction_difference_deg": 32.84729355824868,
+      "boundary_deg": 333.20084029868553,
+      "offset_deg": 213.20084029868553
+    },
+    {
+      "hall_state_after_forward_edge": 6,
+      "expected_boundary_deg": 180,
+      "forward_edges": 70,
+      "reverse_edges": 70,
+      "forward_mean_deg": 55.95801656986753,
+      "reverse_mean_deg": 21.947349455368602,
+      "direction_difference_deg": 34.010667114498915,
+      "boundary_deg": 38.95268301261807,
+      "offset_deg": 218.95268301261808
+    },
+    {
+      "hall_state_after_forward_edge": 2,
+      "expected_boundary_deg": 240,
+      "forward_edges": 70,
+      "reverse_edges": 70,
+      "forward_mean_deg": 105.2000627294813,
+      "reverse_mean_deg": 63.61864406974774,
+      "direction_difference_deg": 41.58141865973357,
+      "boundary_deg": 84.40935339961452,
+      "offset_deg": 204.40935339961453
+    },
+    {
+      "hall_state_after_forward_edge": 3,
+      "expected_boundary_deg": 300,
+      "forward_edges": 70,
+      "reverse_edges": 70,
+      "forward_mean_deg": 166.2339629613374,
+      "reverse_mean_deg": 130.33492024303268,
+      "direction_difference_deg": 35.89904271830471,
+      "boundary_deg": 148.28444160218504,
+      "offset_deg": 208.28444160218504
+    }
+  ],
+  "note": "Commanded stator-field angle. Verify against rotor/phase wiring before FOC."
+}

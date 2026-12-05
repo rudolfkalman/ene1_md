@@ -338,17 +338,19 @@ grew by about 10 every 100 ms, consistent with 16.667 electrical Hz. These
 angles include the rotor's load-dependent lag and the 1 ms poll error;
 they are observations, not a fixed commutation table or current calibration.
 
-## Hall-assisted high-speed sine bench image
+## Hall-assisted high-speed sine USB bench image
 
 `HallSineCan/main.c` uses the measured **7 pole pairs** and the observed
 forward Hall order `5 -> 4 -> 6 -> 2 -> 3 -> 1`. The existing `SinePwmCan`
 image remains available. Build the new image with `./BuildHallSineCan.sh`;
-the output is `build/Debug/ene1_hall_sine_can.elf`. Run `./Debug.sh` in one
+the output is `build/Debug/ene1_hall_sine_usb.elf`. Run `./Debug.sh` in one
 terminal and `./GDBHallSineCan.sh` in another. The debugger stops at
 `HallSine_ReadyToRun` before any PWM pulse. Inspect `p/s hall_sine_diag`
 and `p/s sine_diag`; `continue` starts the motor. `./UploadHallSineCan.sh`
 flashes and resets immediately, so it does not pause at the breakpoint.
-During a run, use CAN for live speed/current readings. Halting the CPU in
+During a run, use the board's USB-C connector for live speed/current readings.
+The board is self-powered from the motor battery; USB alone does not power it.
+The Hall sine image does not initialize CAN. Halting the CPU in
 GDB does not guarantee that TIM1 outputs turn off; stop the motor supply
 before inspecting a running image at a breakpoint.
 
@@ -387,7 +389,7 @@ Hall-edge timeout and actual speed above
 once the target exceeds 25 electrical Hz,
 bus voltage outside 30–62 V,
 DRV SPI/nFAULT/status failure, or the 100 s run limit. Battery and
-phase currents remain in the CAN telemetry; neither has a software
+phase currents remain in the USB telemetry; neither has a software
 trip threshold in this image.
 Fault codes in `sine_diag.fault` are:
 4 bus at startup; 5 DRV setup; 6 bus while running; 8 DRV status; 10
@@ -406,15 +408,120 @@ The handover angle and frequency are saved in `handover_open_angle`,
 `handover_hall_angle`, `handover_offset`, and `handover_actual_mhz`;
 `ramp_progress_ms` shows how far the speed ramp actually advanced.
 
-CAN is classic 500 kbit/s and uses the existing `0x520` battery and
-`0x521` phase frames. The inherited `0x522` keeps the older layout;
-its 16-bit mHz frequency field saturates at 65535 mHz. `0x523` also keeps
-the older Hall layout: raw and stable state in bytes 0–1 (both are the
-edge-captured state), actual frequency in mHz saturated at 65535 in
-bytes 2–3, command angle at the last edge in bytes 4–5, edge count
-modulo 256 in byte 6, and sequence errors modulo 256 in byte 7.
-For high-speed telemetry, `0x524` carries actual electrical frequency
-in 0.1 Hz units (bytes 0–1), target frequency in 0.1 Hz units
-(bytes 2–3), mechanical rpm (bytes 4–5), and amplitude in PWM ticks
-(bytes 6–7). All 16-bit fields are little-endian. `hall_sine_diag.mode`
-is 1 during startup and 2 after Hall handover.
+USB CDC sends newline-terminated, comma-separated records. On Linux,
+connect the USB-C cable and read `/dev/ttyACM0` (or the matching ttyACM
+device) with `./ReadHallSineUsb.sh /dev/ttyACM0`. The script records all
+output to a timestamped text file as well as the terminal. Open the reader
+before starting the motor if startup and Hall transition records matter.
+The serial baud setting is ignored by USB CDC. USB connection does not
+arm the gates; the existing flash/debug start behavior still applies.
+
+`S` is the 100 ms status record. Fields after the prefix are, in order:
+`time_ms, vbus_mV, ibat_mA, iu_mA, iv_mA, iw_mA, adc_vbus, adc_ibat,
+adc_iu, adc_iv, adc_iw, sector, mode, hall_state, actual_mHz, target_mHz,
+mechanical_rpm, amplitude_ticks, command_angle_u16, duty_u, duty_v, duty_w,
+hall_edges, sequence_errors, drv_fs1, drv_fs2, n_fault_level, fault,
+adc_errors, event_drops`. `mode` is 1 during startup and 2 after Hall handover.
+Frequency fields are full 32-bit values and do not saturate at 65.535 Hz.
+
+`H` is the 100 ms Hall diagnostic record. Its fields are
+`time_ms, forward_streak, hall_period_us, last_edge_us, tim1_updates,
+tim2_counter, slip_ms, glitch_edges, capture_overruns,
+simultaneous_captures, last_bad_from, last_bad_to, last_bad_interval_us,
+reverse_edges, multibit_edges, invalid_state_edges, suspect_edges,
+rejected_bad_edges, confirmed_bad_edges, last_suspect_from,
+last_suspect_to, speed_trim_ticks, handover_offset, handover_open_angle,
+handover_hall_angle, handover_actual_mHz, ramp_progress_ms`.
+
+`E` records a Hall transition as
+`time_us, kind, from, to, command_angle_u16, actual_mHz, amplitude_ticks`.
+The kinds are 1 accepted, 2 suspect, 3 rejected after verification and
+4 confirmed bad. Accepted edges above 50 electrical Hz are logged every
+eighth edge to bound the USB traffic. `F` is the latched trip record:
+`time_ms, fault, mode, hall_state, last_bad_from, last_bad_to,
+last_bad_interval_us, confirmed_bad_edges, capture_overruns,
+simultaneous_captures, actual_mHz, target_mHz, amplitude_ticks,
+vbus_mV, drv_fs1, drv_fs2, event_drops`. The gates and DRV enable turn off
+before the `F` record is transmitted. After a trip, the final `S` and `H`
+records are also transmitted. A USB connection is therefore needed
+to receive the fault record, but a disconnect cannot block motor control.
+If USB cannot keep up, Hall edge records are dropped and `event_drops`
+increases. The latest `S` snapshot and fault record remain pending.
+
+## FOC hardware foundation (`Core/Src/foc_fw.c`)
+
+Build only this image with `./BuildFoc.sh` from `fw/`; the output is
+`build/Debug/ene1_foc.elf`. This is a hardware acquisition and gate-control
+foundation; the FOC control loop is not implemented. On reset, DRV EN is low
+and TIM1 MOE is clear. Nothing automatically arms the power stage.
+`Core/Src/main.c` is CubeMX-owned: its preserved USER CODE blocks include
+`foc_fw.h`, call `FocFw_Init()` after generated peripheral initialization,
+call `FocFw_Poll()` in the main loop, and disarm on `Error_Handler()`.
+Application snapshots and polling live in `Core/Src/foc_fw.c`; register-level
+runtime controls and interrupts live in `Core/Src/foc_hw.c`. The clock, GPIO,
+SPI, TIM1, TIM2 and ADC channel/trigger configuration now belongs to CubeMX.
+`FocHw_Init()` checks the generated setup, then starts the timer counters and
+injected ADC with TIM1 MOE clear. It no longer reinitializes those peripherals.
+
+The checked-in `fw.ioc` and generated `main.c` contain the FOC peripheral
+settings. `FocHw_Init()` checks their runtime register configuration and
+`Error_Handler()` leaves DRV EN low and TIM1 MOE clear on mismatch. In GDB, inspect
+`p/x foc_hw_init_errors` to see which group failed: bit 0 clock, 1 GPIO,
+2 PWM, 3 Hall timer, 4 ADC, 5 SPI, 6 ADC calibration/start.
+
+| CubeMX block | Required FOC setting |
+| --- | --- |
+| Clock | HSI16 -> PLL M=4, N=85, R=2; SYSCLK/HCLK/APB1/APB2 = 170 MHz; voltage scale 1 boost, flash latency 4. Configure a valid 48 MHz USB clock separately. |
+| GPIO | PB13 DRV EN output low at boot; PB4 DRV nCS output high; PA4 DRV nFAULT EXTI falling. PA8/9/10 TIM1 CH1/2/3 AF6; PC13 CH1N AF4; PB0/1 CH2N/3N AF6. PA15/PB3/PB10 TIM2 CH1/2/3 AF1. PA5/6 and PB5 SPI1 AF5. PA0/PA1/PA7/PB2/PB12 analog. |
+| SPI1 | Master, two-line, 16-bit, CPOL low, CPHA second edge, software NSS, MSB first, prescaler 256, NSS pulse disabled. |
+| TIM1 | Center-aligned mode 1, PSC=0, ARR=4250, RCR=1, ARR preload on. CH1/2/3 PWM1 with complementary outputs, high polarity and compare preload; initial CCR1/2/3=2125. CH4 PWM2, compare preload, CCR4=3825, no pin. TRGO2=OC4REF. Dead time=85 timer ticks (500 ns), automatic output disabled. |
+| TIM2 | Free-running up counter, PSC=169 (1 MHz), ARR=4294967295, no Hall/XOR slave mode. CH1/2/3 independent direct input capture, both edges, digital filter=15. The firmware starts all three captures. |
+| ADC1 | Synchronous PCLK/4, 12-bit, regular rank 1 = IN11/PB12 (battery current) at 92.5 cycles; injected rank 1 = IN1/PA0 (U current) at 12.5 cycles, TIM1 TRGO2 rising. Software-start single regular conversion. |
+| ADC2 | Same clock/resolution and regular mode, scan enabled. Regular rank 1 = IN12/PB2 (bus voltage) at 92.5 cycles; injected ranks 1/2 = IN2/PA1 (V) and IN4/PA7 (W), each 12.5 cycles, TIM1 TRGO2 rising. |
+
+Leave TIM2, ADC1_2 and EXTI4 interrupt handler generation disabled in CubeMX:
+`foc_hw.c` owns these three vector handlers and enables their NVIC lines when
+it starts acquisition. Generating handlers for the same vectors in
+`stm32g4xx_it.c` causes duplicate definitions. `FocHw_Init()` validates
+CubeMX pin and peripheral settings; it only sets the initial zero-voltage PWM
+compares, enables capture/output channels with MOE clear, and starts sampling.
+
+`Core/Inc/foc_hw.h` exposes the board interface:
+
+- `FocHw_GetCurrent`: most recent TIM1-synchronized injected ADC sample.
+  ADC1 measures U; ADC2 measures V then W. Raw counts are available even
+  before zero-current calibration; milliamp values become valid after
+  `FocHw_BeginCurrentOffsetCalibration()` collects 1024 samples. The DRV
+  current-sense amplifiers must be awake and settled before calling that
+  function, while TIM1 outputs remain disabled.
+- `FocHw_GetHall`: Hall state, electrical sector, edge time and period, plus
+  reverse and invalid transition counts. TIM2 is a 1 MHz free-running timer.
+  Forward state order is `1,5,4,6,2,3`; this is an uncalibrated 60-degree
+  sector, not a continuous rotor angle.
+- `FocHw_ReadSlowAdc`: battery voltage and battery current ADC raw readings.
+  `vbus_mv` uses the nominal 34:1 divider and 3.3 V ADC reference.
+- `FocHw_SetPwmTicks`: writes three center-aligned PWM compares, with a
+  restricted 10–80% range so the fixed ADC trigger remains in the all-low
+  interval. The FOC loop must refresh the command within 2 ms while armed.
+- `FocHw_PrepareGateDriver`: checks a 30–62 V bus, wakes the DRV, verifies
+  SPI read/write and gate-current registers, clears startup faults, and
+  calibrates current offsets with PWM outputs disabled. The inherited gate
+  current setting is code 2 (100 mA source / 200 mA sink).
+- `FocHw_GetDriverStatus`, `FocHw_DrvReadRegister` and
+  `FocHw_DrvWriteRegister`: read DRV status/registers or configure registers
+  with outputs disabled. `FocHw_Arm` explicitly enables TIM1 MOE after
+  preparation, a fresh PWM command, valid Hall state, fault status and bus
+  voltage checks. `FocHw_Disarm` forces DRV EN low and clears TIM1 MOE.
+
+The clock is HSI PLL at 170 MHz. TIM1 runs center-aligned at 20 kHz with
+500 ns deadtime; CH4/TRGO2 triggers injected ADC conversion once per carrier
+period. nFAULT falling, about 30 A measured phase current for two samples,
+2 ms without a new PWM command, or a polled DRV/bus fault disarms the stage.
+These are software protections; they do not replace a hardware comparator or
+validated current control. Hall electrical-angle calibration and the FOC
+current/velocity loops remain application work.
+For debugger inspection, `foc_current_diag`, `foc_hall_diag`,
+`foc_slow_adc_diag` and `foc_driver_diag` in `foc_fw.c` refresh every 10 ms.
+Current offset calibration is deliberately not started while the driver is
+asleep. A debugger halt stops software/interrupt watchdog handling, so do
+not leave the gates armed at a breakpoint.

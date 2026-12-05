@@ -1,8 +1,14 @@
 /* Hall-assisted sine PWM bench image for the 7-pole-pair IS-series motor.
- * The proven 20 kHz PWM, DRV SPI, ADC and CAN setup comes from SinePwmCan.
+ * The proven 20 kHz PWM, DRV SPI and ADC setup comes from SinePwmCan.
  * This image has its own main and does not change the open-loop test image. */
+#include <stdint.h>
 #define HALL_SINE_REUSE 1
+static void HallUsb_FaultSnapshot(uint32_t reason);
+static void HallUsb_Pump(void);
 #include "../SinePwmCan/main.c"
+#include "usb_device.h"
+#include "usbd_cdc_if.h"
+#include <stdio.h>
 
 #define HALL_POLE_PAIRS 7U
 #define HALL_SINE_TARGET_MHZ 300000U /* 300 electrical Hz = 2571 mechanical rpm */
@@ -11,7 +17,6 @@
 #define HALL_SINE_MAX_MS 100000U
 #define HALL_SINE_ALIGN_AMPLITUDE 15U
 #define HALL_SINE_MAX_AMPLITUDE 360U
-#define HALL_SINE_CAN_STATUS 0x524U
 #define HALL_MIN_EDGE_US 80U
 #define HALL_BAD_VERIFY_US 100U
 
@@ -33,6 +38,224 @@ typedef struct {
     volatile uint32_t handover_actual_mhz, ramp_progress_ms;
 } HallSineDiag;
 volatile HallSineDiag hall_sine_diag;
+static volatile uint32_t pwm_amplitude = HALL_SINE_ALIGN_AMPLITUDE;
+
+/* Single producer (TIM2 IRQ), single consumer (thread mode). Never wait for
+ * USB from a motor-control interrupt. Normal edges are decimated above 50 eHz. */
+typedef struct {
+    uint32_t time_us, angle, actual_mhz;
+    uint16_t amplitude;
+    uint8_t from, to, kind;
+} HallUsbEvent;
+#define HALL_USB_EVENT_COUNT 64U
+static HallUsbEvent usb_events[HALL_USB_EVENT_COUNT];
+static volatile uint32_t usb_event_head, usb_event_tail, usb_event_drops;
+static volatile uint32_t usb_snapshot_pending, usb_hall_pending;
+static volatile uint32_t usb_fault_pending;
+static uint32_t usb_ready, usb_banner_pending = 1U;
+static uint8_t usb_tx[512];
+extern USBD_HandleTypeDef hUsbDeviceFS;
+
+static void HallUsb_Event(uint8_t kind, uint32_t from, uint32_t to,
+                          uint32_t time_us)
+{
+    if (kind == 1U && hall_sine_diag.actual_mhz > 50000U &&
+        (hall_sine_diag.hall_edges & 7U) != 0U) return;
+    uint32_t head = usb_event_head;
+    uint32_t next = (head + 1U) & (HALL_USB_EVENT_COUNT - 1U);
+    if (next == usb_event_tail) {
+        usb_event_drops++;
+        return;
+    }
+    HallUsbEvent *event = &usb_events[head];
+    event->time_us = time_us;
+    event->angle = sine_diag.angle_u16;
+    event->actual_mhz = hall_sine_diag.actual_mhz;
+    event->amplitude = (uint16_t)pwm_amplitude;
+    event->from = (uint8_t)from;
+    event->to = (uint8_t)to;
+    event->kind = kind; /* 1=accepted, 2=suspect, 3=rejected, 4=confirmed */
+    __DMB();
+    usb_event_head = next;
+}
+
+static void HallUsb_FaultSnapshot(uint32_t reason)
+{
+    usb_fault_pending = reason;
+    usb_snapshot_pending = 1U;
+    usb_hall_pending = 1U;
+}
+
+static void HallUsb_Init(void)
+{
+    RCC_OscInitTypeDef osc = {0};
+    osc.OscillatorType = RCC_OSCILLATORTYPE_HSI48;
+    osc.HSI48State = RCC_HSI48_ON;
+    osc.PLL.PLLState = RCC_PLL_NONE;
+    if (HAL_RCC_OscConfig(&osc) != HAL_OK) Trip(21U);
+    __HAL_RCC_CRS_CLK_ENABLE();
+    RCC_CRSInitTypeDef crs = {0};
+    crs.Prescaler = RCC_CRS_SYNC_DIV1;
+    crs.Source = RCC_CRS_SYNC_SOURCE_USB;
+    crs.Polarity = RCC_CRS_SYNC_POLARITY_RISING;
+    crs.ReloadValue = RCC_CRS_RELOADVALUE_DEFAULT;
+    crs.ErrorLimitValue = RCC_CRS_ERRORLIMIT_DEFAULT;
+    crs.HSI48CalibrationValue = RCC_CRS_HSI48CALIBRATION_DEFAULT;
+    HAL_RCCEx_CRSConfig(&crs);
+    MX_USB_Device_Init();
+    usb_ready = 1U;
+}
+
+static void HallUsb_Pump(void)
+{
+    if (usb_ready == 0U) return;
+    /* The USB IRQ can deinitialize pClassData on disconnect. Read its state
+     * with only that IRQ masked; Hall/PWM IRQs remain enabled. */
+    HAL_NVIC_DisableIRQ(USB_LP_IRQn);
+    uint32_t connected = hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED &&
+                         hUsbDeviceFS.pClassData != NULL;
+    uint32_t busy = 0U;
+    if (connected != 0U) {
+        USBD_CDC_HandleTypeDef *cdc =
+            (USBD_CDC_HandleTypeDef *)hUsbDeviceFS.pClassData;
+        busy = cdc->TxState != 0U;
+    }
+    HAL_NVIC_EnableIRQ(USB_LP_IRQn);
+    if (connected == 0U) {
+        usb_banner_pending = 1U;
+        return;
+    }
+    if (busy != 0U) return;
+
+    uint32_t kind = 0U;
+    uint32_t tail = usb_event_tail;
+    int length;
+    if (usb_banner_pending != 0U) {
+        kind = 1U;
+        length = snprintf((char *)usb_tx, sizeof usb_tx,
+            "# HallSine USB: S=status, H=Hall diagnostics (100ms), E=edge (1 accepted,2 suspect,3 rejected,4 confirmed), F=trip; mV/mA/mHz/us\r\n");
+    } else if (usb_fault_pending != 0U) {
+        kind = 2U;
+        length = snprintf((char *)usb_tx, sizeof usb_tx,
+            "F,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu\r\n",
+            (unsigned long)HAL_GetTick(), (unsigned long)usb_fault_pending,
+            (unsigned long)hall_sine_diag.mode,
+            (unsigned long)hall_sine_diag.hall_state,
+            (unsigned long)hall_sine_diag.last_bad_from,
+            (unsigned long)hall_sine_diag.last_bad_to,
+            (unsigned long)hall_sine_diag.last_bad_interval_us,
+            (unsigned long)hall_sine_diag.confirmed_bad_edges,
+            (unsigned long)hall_sine_diag.capture_overruns,
+            (unsigned long)hall_sine_diag.simultaneous_captures,
+            (unsigned long)hall_sine_diag.actual_mhz,
+            (unsigned long)hall_sine_diag.target_mhz,
+            (unsigned long)hall_sine_diag.amplitude_ticks,
+            (unsigned long)sine_diag.vbus_mv,
+            (unsigned long)sine_diag.drv_fs1,
+            (unsigned long)sine_diag.drv_fs2,
+            (unsigned long)usb_event_drops);
+    } else if (usb_snapshot_pending != 0U) {
+        kind = 3U;
+        length = snprintf((char *)usb_tx, sizeof usb_tx,
+            "S,%lu,%lu,%ld,%ld,%ld,%ld,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu\r\n",
+            (unsigned long)HAL_GetTick(),
+            (unsigned long)sine_diag.vbus_mv,
+            (long)sine_diag.ibat_ma, (long)sine_diag.iu_ma,
+            (long)sine_diag.iv_ma, (long)sine_diag.iw_ma,
+            (unsigned long)sine_diag.adc_vbus,
+            (unsigned long)sine_diag.adc_ibat,
+            (unsigned long)sine_diag.adc_iu,
+            (unsigned long)sine_diag.adc_iv,
+            (unsigned long)sine_diag.adc_iw,
+            (unsigned long)sine_diag.sector,
+            (unsigned long)hall_sine_diag.mode,
+            (unsigned long)hall_sine_diag.hall_state,
+            (unsigned long)hall_sine_diag.actual_mhz,
+            (unsigned long)hall_sine_diag.target_mhz,
+            (unsigned long)hall_sine_diag.mechanical_rpm,
+            (unsigned long)hall_sine_diag.amplitude_ticks,
+            (unsigned long)sine_diag.angle_u16,
+            (unsigned long)sine_diag.duty_u,
+            (unsigned long)sine_diag.duty_v,
+            (unsigned long)sine_diag.duty_w,
+            (unsigned long)hall_sine_diag.hall_edges,
+            (unsigned long)hall_sine_diag.sequence_errors,
+            (unsigned long)sine_diag.drv_fs1,
+            (unsigned long)sine_diag.drv_fs2,
+            (unsigned long)sine_diag.n_fault_level,
+            (unsigned long)sine_diag.fault,
+            (unsigned long)sine_diag.adc_errors,
+            (unsigned long)usb_event_drops);
+    } else if (usb_hall_pending != 0U) {
+        kind = 4U;
+        length = snprintf((char *)usb_tx, sizeof usb_tx,
+            "H,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%ld,%ld,%lu,%lu,%lu,%lu\r\n",
+            (unsigned long)HAL_GetTick(),
+            (unsigned long)hall_sine_diag.forward_streak,
+            (unsigned long)hall_sine_diag.hall_period_us,
+            (unsigned long)hall_sine_diag.last_edge_us,
+            (unsigned long)hall_sine_diag.tim1_updates,
+            (unsigned long)hall_sine_diag.tim2_counter,
+            (unsigned long)hall_sine_diag.slip_ms,
+            (unsigned long)hall_sine_diag.glitch_edges,
+            (unsigned long)hall_sine_diag.capture_overruns,
+            (unsigned long)hall_sine_diag.simultaneous_captures,
+            (unsigned long)hall_sine_diag.last_bad_from,
+            (unsigned long)hall_sine_diag.last_bad_to,
+            (unsigned long)hall_sine_diag.last_bad_interval_us,
+            (unsigned long)hall_sine_diag.reverse_edges,
+            (unsigned long)hall_sine_diag.multibit_edges,
+            (unsigned long)hall_sine_diag.invalid_state_edges,
+            (unsigned long)hall_sine_diag.suspect_edges,
+            (unsigned long)hall_sine_diag.rejected_bad_edges,
+            (unsigned long)hall_sine_diag.confirmed_bad_edges,
+            (unsigned long)hall_sine_diag.last_suspect_from,
+            (unsigned long)hall_sine_diag.last_suspect_to,
+            (long)hall_sine_diag.speed_trim_ticks,
+            (long)hall_sine_diag.handover_offset,
+            (unsigned long)hall_sine_diag.handover_open_angle,
+            (unsigned long)hall_sine_diag.handover_hall_angle,
+            (unsigned long)hall_sine_diag.handover_actual_mhz,
+            (unsigned long)hall_sine_diag.ramp_progress_ms);
+    } else if (tail != usb_event_head) {
+        kind = 5U;
+        __DMB();
+        HallUsbEvent event = usb_events[tail];
+        length = snprintf((char *)usb_tx, sizeof usb_tx,
+            "E,%lu,%u,%u,%u,%lu,%lu,%u\r\n",
+            (unsigned long)event.time_us, (unsigned)event.kind,
+            (unsigned)event.from, (unsigned)event.to,
+            (unsigned long)event.angle, (unsigned long)event.actual_mhz,
+            (unsigned)event.amplitude);
+    } else return;
+
+    if (length <= 0 || (size_t)length >= sizeof usb_tx) {
+        usb_event_drops++;
+        return;
+    }
+    /* Clear first: a fault interrupt during the USB call must be able to
+     * request one final snapshot without that request being erased. */
+    if (kind == 3U) usb_snapshot_pending = 0U;
+    if (kind == 4U) usb_hall_pending = 0U;
+    HAL_NVIC_DisableIRQ(USB_LP_IRQn);
+    uint32_t tx_ok = 0U;
+    if (hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED &&
+        hUsbDeviceFS.pClassData != NULL) {
+        USBD_CDC_HandleTypeDef *cdc =
+            (USBD_CDC_HandleTypeDef *)hUsbDeviceFS.pClassData;
+        if (cdc->TxState == 0U)
+            tx_ok = CDC_Transmit_FS(usb_tx, (uint16_t)length) == USBD_OK;
+    }
+    HAL_NVIC_EnableIRQ(USB_LP_IRQn);
+    if (tx_ok == 0U) {
+        if (kind == 3U) usb_snapshot_pending = 1U;
+        if (kind == 4U) usb_hall_pending = 1U;
+        return;
+    }
+    if (kind == 1U) usb_banner_pending = 0U;
+    if (kind == 2U) usb_fault_pending = 0U;
+    if (kind == 5U) usb_event_tail = (tail + 1U) & (HALL_USB_EVENT_COUNT - 1U);
+}
 
 /* Command phase measured at entry into each Hall state while the existing
  * 16.7 eHz open-loop sine drove the motor in the desired direction.
@@ -46,7 +269,6 @@ static const uint8_t hall_next[8] = {
 
 static volatile uint32_t hall_last_us, hall_period_us;
 static volatile uint32_t pwm_freq_mhz;
-static volatile uint32_t pwm_amplitude = HALL_SINE_ALIGN_AMPLITUDE;
 static volatile int32_t phase_offset;
 static volatile uint32_t pwm_mode; /* 1: startup sine, 2: Hall-locked sine */
 static uint16_t open_angle;
@@ -101,6 +323,7 @@ static void HallFast_Init(void)
 static void HallFast_BadEdge(uint32_t previous, uint32_t state, uint32_t now)
 {
     hall_sine_diag.sequence_errors++;
+    HallUsb_Event(4U, previous, state, now);
     hall_sine_diag.last_bad_from = previous;
     hall_sine_diag.last_bad_to = state;
     hall_sine_diag.last_bad_interval_us = now - hall_last_us;
@@ -118,6 +341,7 @@ static void HallFast_ArmBadEdge(uint32_t previous, uint32_t state, uint32_t now)
     pending_bad = 1U;
     pending_bad_us = now;
     hall_sine_diag.suspect_edges++;
+    HallUsb_Event(2U, previous, state, now);
     hall_sine_diag.last_suspect_from = previous;
     hall_sine_diag.last_suspect_to = state;
     /* Channel 4 is an internal one-shot compare; it drives no PCB pin. */
@@ -140,6 +364,7 @@ static void HallFast_Edge(uint32_t now)
         pending_bad = 0U;
         TIM2->DIER &= ~TIM_DIER_CC4IE;
         hall_sine_diag.rejected_bad_edges++;
+        HallUsb_Event(3U, previous, state, now);
     }
     if (state == 0U || state == 7U) {
         if (pwm_mode == 2U) {
@@ -171,6 +396,7 @@ static void HallFast_Edge(uint32_t now)
     hall_sine_diag.last_edge_us = now;
     hall_sine_diag.hall_state = state;
     hall_sine_diag.hall_edges++;
+    HallUsb_Event(1U, previous, state, now);
     hall_sine_diag.last_command_angle = sine_diag.angle_u16;
     if (period >= 100U && period <= 200000U) {
         /* Light low-pass filtering avoids abrupt speed changes caused by
@@ -195,10 +421,14 @@ static void HallFast_VerifyBadEdge(void)
     uint32_t state = Hall_Read();
     if (state == previous) {
         hall_sine_diag.rejected_bad_edges++;
+        HallUsb_Event(3U, previous, hall_sine_diag.last_suspect_to,
+                      TIM2->CNT);
         return;
     }
     if (state >= 1U && state <= 6U && hall_next[previous] == state) {
         hall_sine_diag.rejected_bad_edges++;
+        HallUsb_Event(3U, previous, hall_sine_diag.last_suspect_to,
+                      TIM2->CNT);
         HallFast_Edge(TIM2->CNT);
         return;
     }
@@ -287,25 +517,6 @@ void TIM1_UP_TIM16_IRQHandler(void)
     hall_sine_diag.tim1_updates++;
 }
 
-static void HallFast_SendStatus(void)
-{
-    uint8_t data[8] = {0};
-    data[0] = (uint8_t)hall_sine_diag.hall_state;
-    data[1] = data[0];
-    put16(data + 2,
-          (uint16_t)(hall_sine_diag.actual_mhz > 65535U
-                         ? 65535U : hall_sine_diag.actual_mhz));
-    put16(data + 4, (uint16_t)hall_sine_diag.last_command_angle);
-    data[6] = (uint8_t)hall_sine_diag.hall_edges;
-    data[7] = (uint8_t)hall_sine_diag.sequence_errors;
-    CAN_Send(CAN_ID_HALL, data);
-    put16(data, (uint16_t)(hall_sine_diag.actual_mhz / 100U));
-    put16(data + 2, (uint16_t)(hall_sine_diag.target_mhz / 100U));
-    put16(data + 4, (uint16_t)hall_sine_diag.mechanical_rpm);
-    put16(data + 6, (uint16_t)pwm_amplitude);
-    CAN_Send(HALL_SINE_CAN_STATUS, data);
-}
-
 int main(void)
 {
     HAL_Init();
@@ -314,7 +525,7 @@ int main(void)
     SPI1_Init();
     ADC_InitOne(&hadc1, ADC1);
     ADC_InitOne(&hadc2, ADC2);
-    CAN_Init();
+    HallUsb_Init();
     HallFast_Init();
     sine_diag.adc_vbus = ADC_Read(&hadc2, ADC_CHANNEL_12);
     sine_diag.vbus_mv = sine_diag.adc_vbus * 3300U * 34U / 4095U;
@@ -372,12 +583,15 @@ int main(void)
 
     uint32_t started = HAL_GetTick();
     uint32_t next_control = started, next_sample = started;
-    uint32_t next_fault = started, next_can = started;
-    uint32_t next_hall_can = started + 50U;
+    uint32_t next_fault = started, next_usb = started;
     uint32_t slip_since = 0U;
     uint32_t ramp_progress_ms = 0U;
     int32_t speed_integral_q8 = 0;
     for (;;) {
+        if (sine_diag.fault != 0U) {
+            HallUsb_Pump();
+            continue;
+        }
         uint32_t now = HAL_GetTick();
         uint32_t elapsed = now - started;
         if (elapsed >= HALL_SINE_MAX_MS) Trip(20U);
@@ -484,13 +698,11 @@ int main(void)
                 sine_diag.drv_fs1 != 0U || sine_diag.drv_fs2 != 0U) Trip(8U);
             next_fault = now + FAULT_CHECK_MS;
         }
-        if ((int32_t)(now - next_can) >= 0) {
-            SendTelemetry(); /* 0x520/0x521/0x522; 0x522 reports target mHz. */
-            next_can = now + TELEMETRY_MS;
+        if ((int32_t)(now - next_usb) >= 0) {
+            usb_snapshot_pending = 1U;
+            usb_hall_pending = 1U;
+            next_usb = now + TELEMETRY_MS;
         }
-        if ((int32_t)(now - next_hall_can) >= 0) {
-            HallFast_SendStatus();
-            next_hall_can = now + TELEMETRY_MS;
-        }
+        HallUsb_Pump();
     }
 }
